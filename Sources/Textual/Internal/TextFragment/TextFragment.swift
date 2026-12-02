@@ -40,7 +40,7 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     text
       .customAttribute(TextFragmentAttribute())
       .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
-        guard let size else { return }
+        guard let size, size.width.isFinite, size.width > 0 else { return }
         self.containerSize = size
         textBuilder?.refresh(fitting: .init(size), environment: textEnvironment)
       }

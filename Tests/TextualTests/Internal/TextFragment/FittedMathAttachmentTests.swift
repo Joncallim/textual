@@ -1,4 +1,6 @@
 #if os(macOS)
+  import AppKit
+  import Observation
   import SwiftUI
   import Testing
   @_spi(Textual) import SwiftUIMath
@@ -71,6 +73,45 @@
       }
     }
 
+    @Test(arguments: ["$$ E=mc^2 $$", "```math\nE=mc^2\n```"])
+    func standaloneDisplayBlockUsesThePaneWidthWhenItResizes(source: String) async throws {
+      let viewport = DisplayProbeViewport()
+      let host = NSHostingView(rootView: DisplayProbePane(source: source, viewport: viewport))
+      let wide = try await fittedSize(of: host, width: 650) { (12..<50).contains($0) }
+      viewport.width = 44
+      let narrow = try await fittedSize(of: host, width: 44) { $0 > wide.height + 10 }
+      viewport.width = 650
+      let revisited = try await fittedSize(of: host, width: 650) { $0 == wide.height }
+
+      #expect(host.window == nil)
+      #expect(narrow.height > wide.height)
+      #expect(revisited == wide)
+    }
+
+    @Test func explicitZeroWidthKeepsMathGeometryEmpty() throws {
+      let attachment = MathAttachment(body: try equation(), style: .block)
+      let environment = TextEnvironmentValues(font: .system(size: 21))
+      let proposal = ProposedViewSize(width: 0, height: nil)
+      let fitted = attachment.fitted(proposal, in: environment)
+      #expect(fitted.sizeThatFits(proposal, in: environment) == .zero)
+    }
+
+    private func fittedSize<Content: View>(
+      of host: NSHostingView<Content>, width: CGFloat, isReady: (CGFloat) -> Bool
+    ) async throws -> CGSize {
+      host.frame = NSRect(x: 0, y: 0, width: width, height: 200)
+      let deadline = ContinuousClock.now + .seconds(2)
+      var last = CGSize.zero
+      repeat {
+        host.layoutSubtreeIfNeeded()
+        last = host.fittingSize
+        if last.width == width && isReady(last.height) { return last }
+        try await Task.sleep(for: .milliseconds(10))
+      } while ContinuousClock.now < deadline
+      try #require(last.width == width && isReady(last.height), "Pane \(width) points fitted at \(last)")
+      return last
+    }
+
     private func equation() throws -> Math.ValidatedBody {
       let limits = Math.BodyLimits(
         maximumUTF16Length: 128, maximumDepth: 32, maximumParserSteps: 4096)
@@ -103,6 +144,31 @@
       renderer.scale = 2
       let image = try #require(renderer.cgImage)
       return try #require(image.dataProvider?.data) as Data
+    }
+  }
+
+  @MainActor @Observable
+  private final class DisplayProbeViewport {
+    var width: CGFloat = 650
+  }
+
+  private struct DisplayProbePane: View {
+    let source: String
+    let viewport: DisplayProbeViewport
+
+    var body: some View {
+      StructuredText(markdown: source, syntaxExtensions: [.math])
+        .font(.system(size: 21))
+        .textual.paragraphStyle(DisplayProbeParagraph())
+        .textual.mathProperties(.init(textAlignment: .leading))
+        .textual.textSelection(.enabled)
+        .frame(width: viewport.width, alignment: .leading)
+    }
+  }
+
+  private struct DisplayProbeParagraph: StructuredText.ParagraphStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label.textual.lineSpacing(.fontScaled(0.5))
     }
   }
 
