@@ -28,6 +28,7 @@ import SwiftUI
 struct TextFragment<Content: AttributedStringProtocol>: View {
   @Environment(\.textEnvironment) private var textEnvironment
   @State private var textBuilder: TextBuilder?
+  @State private var containerSize: CGSize?
 
   private let content: Content
 
@@ -39,19 +40,28 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     text
       .customAttribute(TextFragmentAttribute())
       .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
-        guard let size, let textBuilder else { return }
-        textBuilder.sizeChanged(size, environment: textEnvironment)
+        guard let size, size.width.isFinite, size.width > 0 else { return }
+        self.containerSize = size
+        textBuilder?.refresh(fitting: .init(size), environment: textEnvironment)
       }
       .onChange(of: content, initial: true) { _, newValue in
-        self.textBuilder = TextBuilder(newValue, environment: textEnvironment)
+        self.textBuilder = TextBuilder(
+          newValue, fitting: proposal(for: containerSize), environment: textEnvironment)
+      }
+      .onChange(of: textEnvironment) { _, environment in
+        textBuilder?.refresh(fitting: proposal(for: containerSize), environment: environment)
       }
       .modifier(TextSelectionBackground())
-      .modifier(AttachmentOverlay(attachments: content.attachments()))
+      .modifier(AttachmentOverlay())
       .modifier(TextLinkInteraction())
   }
 
   private var text: Text {
     textBuilder?.text ?? Text(verbatim: "")
+  }
+
+  private func proposal(for size: CGSize?) -> ProposedViewSize {
+    size.map(ProposedViewSize.init) ?? .unspecified
   }
 }
 

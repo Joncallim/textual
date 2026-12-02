@@ -3,14 +3,12 @@ import SwiftUI
 // MARK: - Overview
 //
 // TextBuilder constructs SwiftUI.Text from attributed content with inline attachments.
-// It caches Text values keyed by attachment sizes to avoid unnecessary rebuilds during
+// It caches Text values keyed by attachment measurements to avoid unnecessary rebuilds during
 // resize. When the container size changes, attachment sizes are recomputed and the cache
 // is consulted. If the new sizes hash to the same key, the cached Text is reused.
 //
-// The cache key is derived from the hash of [AttachmentKey: CGSize]. Since attachment
-// sizes often remain constant or repeat during incremental resize (e.g., window resizing),
-// this compact key enables effective caching without storing the full proposal or
-// attributed string. The cache has a count limit of 10 to prevent unbounded growth.
+// Wrapped math includes its fitting input even when two proposals yield the same
+// dimensions. The cache has a count limit of 10.
 //
 // Runs with attachments are converted to placeholder images sized by the attachment's
 // sizeThatFits(_:in:) result. Placeholders are tagged with AttachmentAttribute so overlays
@@ -21,10 +19,13 @@ extension TextFragment {
     var text: Text
 
     @ObservationIgnored private let content: Content
-    @ObservationIgnored private let cache: NSCache<KeyBox<[AttachmentKey: CGSize]>, Box<Text>>
-
-    init(_ content: Content, environment: TextEnvironmentValues) {
-      let attachmentSizes = content.attachmentSizes(for: .unspecified, in: environment)
+    @ObservationIgnored private let cache:
+      NSCache<KeyBox<[AttachmentKey: AttachmentMeasurement]>, Box<Text>>
+    init(
+      _ content: Content, fitting proposal: ProposedViewSize = .unspecified,
+      environment: TextEnvironmentValues
+    ) {
+      let attachmentSizes = content.attachmentSizes(for: proposal, in: environment)
 
       self.text = Text(
         attributedString: content,
@@ -38,8 +39,8 @@ extension TextFragment {
       self.cache.setObject(Box(self.text), forKey: KeyBox(attachmentSizes))
     }
 
-    func sizeChanged(_ size: CGSize, environment: TextEnvironmentValues) {
-      let attachmentSizes = content.attachmentSizes(for: .init(size), in: environment)
+    func refresh(fitting proposal: ProposedViewSize, environment: TextEnvironmentValues) {
+      let attachmentSizes = content.attachmentSizes(for: proposal, in: environment)
       let cacheKey = KeyBox(attachmentSizes)
 
       if let text = cache.object(forKey: cacheKey) {
@@ -61,7 +62,7 @@ extension TextFragment {
 extension Text {
   fileprivate init(
     attributedString: some AttributedStringProtocol,
-    attachmentSizes: [AttachmentKey: CGSize],
+    attachmentSizes: [AttachmentKey: AttachmentMeasurement],
     in environment: TextEnvironmentValues
   ) {
     let textValues = attributedString.runs.map { run in
@@ -74,13 +75,14 @@ extension Text {
         AttachmentKey(attachment: $0, font: runEnvironment.font)
       }
 
-      if let key, let size = attachmentSizes[key] {
+      if let key, let measurement = attachmentSizes[key] {
         // Create placeholder
-        text = Text(placeholderSize: size)
-          .baselineOffset(key.attachment.baselineOffset(in: runEnvironment))
+        text = Text(placeholderSize: measurement.size)
+          .baselineOffset(measurement.baselineOffset)
           .customAttribute(
             AttachmentAttribute(
               key.attachment,
+              fittedMath: measurement.fittedMath,
               presentationIntent: run.presentationIntent
             )
           )
@@ -109,7 +111,7 @@ extension Text {
 extension AttributedStringProtocol {
   fileprivate func attachmentSizes(
     for proposal: ProposedViewSize, in environment: TextEnvironmentValues
-  ) -> [AttachmentKey: CGSize] {
+  ) -> [AttachmentKey: AttachmentMeasurement] {
     Dictionary(
       self.runs.compactMap { run in
         guard let attachment = run.textual.attachment else {
@@ -117,17 +119,29 @@ extension AttributedStringProtocol {
         }
         var environment = environment
         environment.font = run.font ?? environment.font
+        let fittedMath = attachment.fittedMath(proposal, in: environment)
+        let positioned = fittedMath ?? attachment
         return (
           AttachmentKey(
             attachment: attachment,
             font: environment.font
           ),
-          attachment.sizeThatFits(proposal, in: environment)
+          AttachmentMeasurement(
+            size: positioned.sizeThatFits(proposal, in: environment),
+            baselineOffset: positioned.baselineOffset(in: environment),
+            fittedMath: fittedMath
+          )
         )
       },
       uniquingKeysWith: { existing, _ in existing }
     )
   }
+}
+
+private struct AttachmentMeasurement: Hashable {
+  let size: CGSize
+  let baselineOffset: CGFloat
+  let fittedMath: AnyAttachment?
 }
 
 private struct AttachmentKey: Hashable {

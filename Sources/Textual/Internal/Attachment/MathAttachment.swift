@@ -24,6 +24,14 @@ struct MathAttachment: Attachment {
   let displayStyle: DisplayStyle
   let sourceID: UUID?
   let validatedBody: Math.ValidatedBody?
+  private var fitting: Fitting?
+
+  struct Fitting: Hashable, Sendable {
+    let width: CGFloat?
+    let font: Math.Font
+
+    var proposal: ProposedViewSize { .init(width: width, height: nil) }
+  }
 
   init(latex: String, style: DisplayStyle, sourceID: UUID? = nil) {
     self.latex = latex
@@ -40,7 +48,20 @@ struct MathAttachment: Attachment {
   }
 
   var body: some View {
-    MathView(latex: latex, validatedBody: validatedBody, style: displayStyle)
+    MathView(latex: latex, validatedBody: validatedBody, style: displayStyle, fitting: fitting)
+  }
+
+  func fitted(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> Self {
+    var width = proposal.width
+    if width?.isFinite == false { width = nil }
+    if let proposedWidth = width, proposedWidth > 0,
+      proposedWidth >= typographicBounds(in: environment).width
+    {
+      width = nil
+    }
+    var fit = self
+    fit.fitting = Fitting(width: width, font: Self.font(in: environment))
+    return fit
   }
 
   func baselineOffset(in environment: TextEnvironmentValues) -> CGFloat {
@@ -55,44 +76,50 @@ struct MathAttachment: Attachment {
     fitting proposal: ProposedViewSize = .unspecified,
     in environment: TextEnvironmentValues
   ) -> Math.TypographicBounds {
-    let font = Math.Font(
-      name: .init(environment.mathProperties.fontName),
-      size: FontScaled(environment.mathProperties.fontScale).resolve(in: environment)
-    )
+    let font = fitting?.font ?? Self.font(in: environment)
+    let request = fitting?.proposal ?? proposal
     if let validatedBody {
       return Math.typographicBounds(
-        for: validatedBody, fitting: proposal, font: font, style: .init(displayStyle)
+        for: validatedBody, fitting: request, font: font, style: .init(displayStyle)
       )
     }
     return Math.typographicBounds(
-      for: latex, fitting: proposal, font: font, style: .init(displayStyle)
+      for: latex, fitting: request, font: font, style: .init(displayStyle)
+    )
+  }
+
+  private static func font(in environment: TextEnvironmentValues) -> Math.Font {
+    .init(
+      name: .init(environment.mathProperties.fontName),
+      size: FontScaled(environment.mathProperties.fontScale).resolve(in: environment)
     )
   }
 }
 
-private struct MathView: View {
-  @Environment(\.textEnvironment) private var environment
+extension MathAttachment {
+  fileprivate struct MathView: View {
+    @Environment(\.textEnvironment) private var environment
 
-  let latex: String
-  let validatedBody: Math.ValidatedBody?
-  let style: MathAttachment.DisplayStyle
+    let latex: String
+    let validatedBody: Math.ValidatedBody?
+    let style: MathAttachment.DisplayStyle
+    let fitting: Fitting?
 
-  var body: some View {
-    math
-      .mathFont(
-        .init(
-          name: .init(environment.mathProperties.fontName),
-          size: FontScaled(environment.mathProperties.fontScale).resolve(in: environment)
-        )
-      )
-      .mathTypesettingStyle(.init(style))
-      .mathRenderingMode(.monochrome)
+    var body: some View {
+      math
+        .mathFont(fitting?.font ?? MathAttachment.font(in: environment))
+        .mathTypesettingStyle(.init(style))
+        .mathRenderingMode(.monochrome)
+    }
+
+    private var math: Math {
+      if let fitting {
+        if let validatedBody { return Math(validatedBody, fitting: fitting.proposal) }
+        return Math(latex, fitting: fitting.proposal)
+      }
+      return if let validatedBody { Math(validatedBody) } else { Math(latex) }
+    }
   }
-
-  private var math: Math {
-    if let validatedBody { Math(validatedBody) } else { Math(latex) }
-  }
-
 }
 
 extension Math.Font.Name {
