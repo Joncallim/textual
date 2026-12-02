@@ -32,6 +32,14 @@ extension AnyAttachment {
     }
     return true
   }
+
+  func fittedMath(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> Self? {
+    if let wrapper = base as? AccessibleAttachment {
+      return wrapper.base.fittedMath(proposal, in: environment)?.withAccessibility(wrapper.descriptor)
+    }
+    guard let math = base as? MathAttachment else { return nil }
+    return .init(math.fitted(proposal, in: environment))
+  }
 }
 
 extension TextualNamespace where Base: View {

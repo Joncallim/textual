@@ -15,10 +15,12 @@ import SwiftUI
 
 struct AttachmentAttribute: TextAttribute {
   var attachment: AnyAttachment
+  var fittedMath: AnyAttachment?
   var presentationIntent: PresentationIntent?
 
-  init(_ attachment: AnyAttachment, presentationIntent: PresentationIntent?) {
+  init(_ attachment: AnyAttachment, fittedMath: AnyAttachment? = nil, presentationIntent: PresentationIntent?) {
     self.attachment = attachment
+    self.fittedMath = fittedMath
     self.presentationIntent = presentationIntent
   }
 }
@@ -26,6 +28,11 @@ struct AttachmentAttribute: TextAttribute {
 extension Text.Layout.Run {
   var attachment: AnyAttachment? {
     self[AttachmentAttribute.self]?.attachment
+  }
+
+  var paintAttachment: AnyAttachment? {
+    guard let value = self[AttachmentAttribute.self] else { return nil }
+    return value.fittedMath ?? value.attachment
   }
 
   var attachmentPresentationIntent: PresentationIntent? {

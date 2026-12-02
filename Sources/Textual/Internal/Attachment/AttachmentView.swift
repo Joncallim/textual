@@ -16,16 +16,13 @@ struct AttachmentView: View {
   #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit)
     @Environment(TextSelectionModel.self) private var textSelectionModel: TextSelectionModel?
   #endif
-  private let attachments: Set<AnyAttachment>
   private let origin: CGPoint
   private let layout: Text.Layout
 
   init(
-    attachments: Set<AnyAttachment>,
     origin: CGPoint,
     layout: Text.Layout
   ) {
-    self.attachments = attachments
     self.origin = origin
     self.layout = layout
   }
@@ -37,7 +34,8 @@ struct AttachmentView: View {
         for (runIndex, run) in zip(line.indices, line) {
           guard
             let attachment = run.attachment,
-            let symbol = context.resolveSymbol(id: attachment)
+            let painting = run.paintAttachment,
+            let symbol = context.resolveSymbol(id: painting)
           else {
             continue
           }
@@ -52,7 +50,7 @@ struct AttachmentView: View {
         }
       }
     } symbols: {
-      ForEach(Array(attachments), id: \.self) { attachment in
+      ForEach(Array(Set(layout.flatMap { $0.compactMap(\.paintAttachment) })), id: \.self) { attachment in
         attachment.body
           .tag(attachment)
       }
