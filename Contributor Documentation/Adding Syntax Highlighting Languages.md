@@ -35,8 +35,11 @@ readability.
 ./Scripts/bundle-prism.sh
 ```
 
-The script downloads Prism core and all listed language definitions from the Prism CDN, bundles
-them into a single JavaScript file, and places it in `Sources/Textual/Internal/Highlighter/Prism/`.
+The script downloads the pinned Prism npm package, checks its published integrity hash, bundles
+Prism's default build and all listed language definitions from that package into a single
+JavaScript file, and places it in `Sources/Textual/Internal/Highlighter/Prism/`. To move to a new
+Prism release, update both `PRISM_VERSION` and `PRISM_INTEGRITY` (the `dist.integrity` value from
+`https://registry.npmjs.org/prismjs/<version>`).
 
 This step requires network access. Runtime highlighting also depends on `JavaScriptCore`; when
 it's not available, code blocks fall back to plain text.
