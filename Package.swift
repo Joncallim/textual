@@ -17,7 +17,7 @@ let package = Package(
   dependencies: [
     .package(url: "https://github.com/pointfreeco/swift-concurrency-extras", from: "1.3.1"),
     .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.18.7"),
-    .package(url: "https://github.com/Joncallim/swiftui-math", revision: "a54c917bf4592e665110559c984ddaae2a8a3eb8"),
+    .package(url: "https://github.com/Joncallim/swiftui-math", revision: "b0c9b5f9da12078d3be397575a8c9a2f86cc9584"),
   ],
   targets: [
     .target(
